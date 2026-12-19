@@ -53,8 +53,15 @@ jobs:
           mkdir -p ../../../next-installer/src-tauri/binaries
           OUT=../../../next-installer/src-tauri/binaries/next-installer-service-${{ matrix.target }}
           npx --yes @yao-pkg/pkg@6 dist/index.js --targets ${{ matrix.pkg }} --output "$OUT"
-          codesign --force --sign - "$OUT"
+          codesign --force --sign - --entitlements ../../../next-installer/src-tauri/Entitlements.plist "$OUT"
           file "$OUT"
+          # Smoke test: the packaged service must stay up and open its port, or the build fails here.
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            TBI_UI_DIR=/tmp "$OUT" & PID=$!
+            for i in $(seq 1 40); do nc -z 127.0.0.1 8091 && break; sleep 0.5; done
+            nc -z 127.0.0.1 8091 || { echo "service did not start"; kill $PID 2>/dev/null; exit 1; }
+            kill $PID
+          fi
 
       - name: Build UI
         working-directory: client/ui
@@ -69,6 +76,15 @@ jobs:
           npm install
           npm run icon
           npx tauri build --target ${{ matrix.target }} --bundles app,dmg
+          # Smoke test the real bundle's sidecar the way the app launches it.
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            APP="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Next Installer.app"
+            codesign -d --entitlements - "$APP/Contents/MacOS/next-installer-service" || true
+            TBI_UI_DIR="$APP/Contents/Resources/ui" "$APP/Contents/MacOS/next-installer-service" & PID=$!
+            for i in $(seq 1 40); do nc -z 127.0.0.1 8091 && break; sleep 0.5; done
+            nc -z 127.0.0.1 8091 || { echo "bundled service did not start"; kill $PID 2>/dev/null; exit 1; }
+            kill $PID
+          fi
 
       - name: Collect
         run: |
