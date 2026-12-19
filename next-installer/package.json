@@ -1,0 +1,14 @@
+{
+  "name": "next-installer",
+  "private": true,
+  "version": "1.0.0",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "tauri": "tauri",
+    "icon": "tauri icon ../client/icon.png",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}

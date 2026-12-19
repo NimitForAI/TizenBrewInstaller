@@ -11,7 +11,15 @@ process.removeAllListeners('warning');
 // opts (desktop app only): { uiDir, onReady, onError }. The TV calls onStart() with no arguments.
 module.exports.onStart = function (opts) {
     opts = opts || {};
-    const embedded = !!opts.uiDir;
+    // Next Installer (Tauri) runs this as a sidecar and passes the bundled UI via TBI_UI_DIR.
+    const uiDir = opts.uiDir || process.env.TBI_UI_DIR;
+    const embedded = !!uiDir;
+    // Sidecar: the app holds our stdin open. When the app quits or crashes, stdin closes and we exit too.
+    if (process.env.TBI_PARENT_WATCH) {
+        process.stdin.resume();
+        process.stdin.on('end', () => process.exit(0));
+        process.stdin.on('error', () => process.exit(0));
+    }
     console.log('Service started');
     const express = require('express');
     const fetch = require('node-fetch');
@@ -42,8 +50,8 @@ module.exports.onStart = function (opts) {
     const app = express();
     if (embedded) {
         // Desktop app: serve the bundled UI from the app's resources.
-        app.use('/ui/dist', express.static(opts.uiDir, { index: false }));
-        app.get(/^\/ui\/dist\/index\.html(\/.*)?$/, (_, res) => res.sendFile(join(opts.uiDir, 'index.html')));
+        app.use('/ui/dist', express.static(uiDir, { index: false }));
+        app.get(/^\/ui\/dist\/index\.html(\/.*)?$/, (_, res) => res.sendFile(join(uiDir, 'index.html')));
     } else if (!isTV) {
         // Enable static file serving for frontend
         console.log('Open up http://localhost:8091/ui/dist/index.html to access the TizenBrew Installer.');

@@ -14,9 +14,9 @@ TizenBrew Installer Desktop is TizenBrew Installer on your PC or (Android only) 
 
 ### macOS app
 
-The macOS app is an Electron desktop app (`desktop/`): one window for the installer UI. It runs the installer service inside the app and opens Samsung sign-in in its own child window; quitting the app stops the service with it. It is ad-hoc signed, not notarised (first open: right-click → Open).
+The macOS app is **Next Installer**, a native Rust + Tauri shell (`next-installer/`): one window. It runs the installer service as a bundled sidecar, opens the bundled UI, opens Samsung sign-in in its own window and stops the service when the app quits. It is ad-hoc signed, not notarised (first open: right-click → Open).
 
-It is built on GitHub Actions (`.github/workflows/build-macos.yml`); download the `arm64` or `x64` `.dmg` or `.zip` from the latest run's `TizenBrew-Installer-Desktop-macOS` artifact.
+It is built by the **Next Installer (macOS)** GitHub Actions workflow (`.github/workflows/next-installer-mac.yml`, arm64 + x64 matrix jobs); download `Next-Installer-mac-arm64.dmg`/`.zip` or `-mac-x64.dmg`/`.zip` from the run's artifacts.
 
 ### Using TizenBrew Installer Desktop manually
 

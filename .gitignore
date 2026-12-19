@@ -5,3 +5,8 @@ userwidget
 *.zip
 desktop/release
 desktop/build/icon.icns
+next-installer/src-tauri/target
+next-installer/src-tauri/binaries
+next-installer/src-tauri/gen
+next-installer/src-tauri/icons
+next-installer/node_modules
