@@ -1,0 +1,53 @@
+name: Build TizenBrew Installer macOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  npm_config_yes: true
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build installer service
+        working-directory: client/services/tizenbrew-installer-service
+        run: |
+          set -euo pipefail
+          npm install
+          npm run build
+      - name: Build UI
+        working-directory: client/ui
+        run: |
+          set -euo pipefail
+          npm install --force
+          npm run build
+      - name: Package macOS binaries
+        working-directory: client
+        run: |
+          set -euo pipefail
+          npx --yes @yao-pkg/pkg -C GZip . --no-bytecode --public \
+            -t node22-macos-arm64,node22-macos-x64 --out-path dist
+          ls -l dist
+      - name: Build .app bundles
+        working-directory: client
+        run: |
+          set -euo pipefail
+          bash macos/build-app.sh "$(ls dist/*arm64* | awk 'NR==1')" arm64
+          bash macos/build-app.sh "$(ls dist/*x64* | awk 'NR==1')" x64
+          ls -l release
+      - name: Upload macOS .app bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: TizenBrew-Installer-macOS
+          path: client/release/*.zip
+          if-no-files-found: error
