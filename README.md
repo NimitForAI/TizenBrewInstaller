@@ -14,9 +14,9 @@ TizenBrew Installer Desktop is TizenBrew Installer on your PC or (Android only) 
 
 ### macOS app
 
-Download `TizenBrew-Installer-macos-arm64.zip` (Apple Silicon) or `-x64.zip` (Intel), unzip, and open **TizenBrew Installer.app** (first time: right-click → Open). It runs in the background and opens the installer in your browser; opening it again just reopens the page. It quits by itself after 10 minutes with no installer tab open. Logs: `~/Library/Logs/TizenBrewInstaller.log`.
+The macOS app is an Electron desktop app (`desktop/`): one window for the installer UI. It runs the installer service inside the app and opens Samsung sign-in in its own child window; quitting the app stops the service with it. It is ad-hoc signed, not notarised (first open: right-click → Open).
 
-The `.app` is built on CircleCI (`.circleci/config.yml`, `build_macos=true`) by `client/macos/build-app.sh`.
+It is built on GitHub Actions (`.github/workflows/build-macos.yml`); download the `arm64` or `x64` `.dmg` or `.zip` from the latest run's `TizenBrew-Installer-Desktop-macOS` artifact.
 
 ### Using TizenBrew Installer Desktop manually
 

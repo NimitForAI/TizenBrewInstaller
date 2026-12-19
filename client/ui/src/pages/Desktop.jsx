@@ -1,14 +1,16 @@
-// TBINSTALLER-1: Desktop (Mac/Windows/Linux) installer screen, rebuilt.
-// One job: connect to a TV, then install a .wgt/.tpk (file, drag and drop, or GitHub repo).
+// TBINSTALLER-1: the Mac app's only screen. Connect to a TV, then install a .wgt/.tpk.
 import { useContext, useState, useEffect } from 'preact/hooks';
 import { GlobalStateContext } from '../components/ClientContext.jsx';
 import { useTranslation } from 'react-i18next';
 import { Events } from '../components/WebSocketClient.js';
-import TBLogo from '../assets/tizenbrew.svg';
 
 const LAST_IP_KEY = 'tbi.lastTvIp';
 const SIGN_IN_URL = 'https://account.samsung.com/mobile/account/check.do?serviceID=v285zxnl3h&actionID=StartOAuth2&accessToken=Y&redirect_uri=http://localhost:4794/signin/callback';
 const BUSY_STATES = ['installStatus.fetching', 'installStatus.resigning', 'installStatus.parsing', 'installStatus.installing'];
+const IP_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+const REPO_RE = /^[^/\s]+\/[^/\s]+$/;
+const drag = { WebkitAppRegion: 'drag' };
+const noDrag = { WebkitAppRegion: 'no-drag' };
 
 function readFileAsBase64(file) {
     return new Promise((resolve, reject) => {
@@ -19,32 +21,29 @@ function readFileAsBase64(file) {
     });
 }
 
-function isPackage(name) {
-    return /\.(wgt|tpk)$/i.test(name || '');
+const isPackage = (name) => /\.(wgt|tpk)$/i.test(name || '');
+
+function Spinner({ className = 'h-4 w-4' }) {
+    return <span className={`${className} inline-block rounded-full border-2 border-current border-t-transparent animate-spin`} />;
 }
 
-function Card({ title, children }) {
+function Button({ children, onClick, disabled, kind = 'primary', type = 'button' }) {
+    const look = {
+        primary: 'bg-white text-black hover:bg-white/90',
+        quiet: 'bg-white/[0.06] text-white/90 hover:bg-white/[0.1]',
+    }[kind];
     return (
-        <section className="rounded-2xl bg-slate-900/80 ring-1 ring-white/10 p-5 shadow-xl">
-            {title && <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">{title}</h2>}
+        <button type={type} onClick={onClick} disabled={disabled} style={noDrag}
+            className={`h-9 px-4 rounded-lg text-[13px] font-medium transition active:scale-[0.98] disabled:opacity-30 disabled:pointer-events-none ${look}`}>
             {children}
-        </section>
+        </button>
     );
 }
 
-function Button({ children, onClick, disabled, variant = 'primary', type = 'button' }) {
-    const styles = variant === 'primary'
-        ? 'bg-indigo-500 hover:bg-indigo-400 text-white'
-        : 'bg-slate-800 hover:bg-slate-700 text-slate-100 ring-1 ring-white/10';
+function Field(props) {
     return (
-        <button
-            type={type}
-            onClick={onClick}
-            disabled={disabled}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${styles}`}
-        >
-            {children}
-        </button>
+        <input {...props} spellcheck={false} autocomplete="off" style={noDrag}
+            className="h-9 flex-1 min-w-0 px-3 rounded-lg bg-white/[0.05] ring-1 ring-white/10 focus:ring-white/40 outline-none text-[13px] placeholder:text-white/30 transition" />
     );
 }
 
@@ -56,154 +55,175 @@ export default function Desktop() {
     const client = state.client;
 
     const [ip, setIp] = useState(() => localStorage.getItem(LAST_IP_KEY) || '');
+    const [connectedIp, setConnectedIp] = useState('');
     const [connecting, setConnecting] = useState(false);
     const [repo, setRepo] = useState('');
     const [dragging, setDragging] = useState(false);
-    const [signInOpened, setSignInOpened] = useState(false);
+    const [waitingForSignIn, setWaitingForSignIn] = useState(false);
+    const [lastFile, setLastFile] = useState('');
 
     const busy = BUSY_STATES.indexOf(status) !== -1;
-    const ready = client && client.socket && client.socket.readyState === WebSocket.OPEN;
+    const ready = !!(client && client.socket && client.socket.readyState === WebSocket.OPEN);
+    const done = status === 'installStatus.installed';
+    const canInstall = connectedToTV && !busy;
 
-    // Connection attempt finished (success or error) -> stop the spinner.
+    // A connect attempt ends with either a result or an error.
     useEffect(() => { setConnecting(false); }, [connectedToTV, error.message]);
-    useEffect(() => { if (!qrCodeShow) setSignInOpened(false); }, [qrCodeShow]);
+    useEffect(() => { if (!qrCodeShow) setWaitingForSignIn(false); }, [qrCodeShow]);
+    useEffect(() => {
+        if (window.tbiDesktop) window.tbiDesktop.onSignInClosed(() => setWaitingForSignIn(false));
+    }, []);
+    // Reconnect automatically to the last TV once the service is up.
+    useEffect(() => { if (ready && IP_RE.test(ip.trim()) && !connectedToTV) connect(); }, [ready]);
+
+    const clearError = () => dispatch({ type: 'SET_ERROR', payload: { message: null, disappear: false } });
 
     function connect(e) {
         if (e) e.preventDefault();
         const target = ip.trim();
         if (!target || !ready) return;
         localStorage.setItem(LAST_IP_KEY, target);
-        dispatch({ type: 'SET_ERROR', payload: { message: null, disappear: false } });
+        clearError();
         setConnecting(true);
+        setConnectedIp(target);
         client.send({ type: Events.ConnectToTV, payload: target });
     }
 
     function installRepo(name) {
-        if (!name || !ready) return;
+        if (!name || !ready || !canInstall) return;
+        clearError();
+        setLastFile(name);
         client.send({ type: Events.InstallPackage, payload: { url: name } });
     }
 
     async function installFile(file) {
-        if (!file || !ready) return;
+        if (!file || !ready || !canInstall) return;
         if (!isPackage(file.name)) {
-            dispatch({ type: 'SET_ERROR', payload: { message: `"${file.name}" is not a .wgt or .tpk package.`, disappear: true } });
+            dispatch({ type: 'SET_ERROR', payload: { message: `“${file.name}” isn’t a .wgt or .tpk package.`, disappear: true } });
             return;
         }
-        const base64 = await readFileAsBase64(file);
-        client.send({ type: Events.InstallFile, payload: base64 });
+        clearError();
+        setLastFile(file.name);
+        client.send({ type: Events.InstallFile, payload: await readFileAsBase64(file) });
     }
 
     function onPick(e) {
         const file = e.target.files && e.target.files[0];
-        // Reset so picking the same file again (e.g. after Samsung sign-in) still fires.
-        e.target.value = '';
+        e.target.value = ''; // picking the same file again must still fire
         installFile(file);
     }
 
     function onDrop(e) {
         e.preventDefault();
         setDragging(false);
-        installFile(e.dataTransfer.files && e.dataTransfer.files[0]);
+        if (canInstall) installFile(e.dataTransfer.files && e.dataTransfer.files[0]);
     }
 
-    function submitRepo(e) {
-        e.preventDefault();
-        installRepo(repo.trim());
-    }
+    const dot = connectedToTV ? 'bg-emerald-400' : connecting ? 'bg-amber-400 animate-pulse' : 'bg-white/25';
+    const label = connectedToTV ? connectedIp : connecting ? 'Connecting…' : ready ? 'No TV' : 'Starting…';
 
     return (
-        <div className="min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100 text-sm"
-            onDragOver={(e) => { e.preventDefault(); if (connectedToTV) setDragging(true); }}
-            onDragLeave={(e) => { if (e.target === e.currentTarget) setDragging(false); }}
-            onDrop={(e) => { if (connectedToTV) onDrop(e); else e.preventDefault(); }}>
+        <div className="h-screen flex flex-col bg-[#0b0d12] text-white antialiased select-none"
+            style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif' }}
+            onDragOver={(e) => { e.preventDefault(); if (canInstall) setDragging(true); }}
+            onDragLeave={(e) => { if (!e.relatedTarget) setDragging(false); }}
+            onDrop={onDrop}>
 
-            <header className="flex items-center justify-between px-6 py-4 border-b border-white/5">
-                <div className="flex items-center gap-3">
-                    <img src={TBLogo} className="h-8 w-auto" />
-                    <span className="font-semibold">TizenBrew Installer</span>
-                </div>
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span className={`h-2 w-2 rounded-full ${connectedToTV ? 'bg-emerald-400' : ready ? 'bg-amber-400' : 'bg-red-500'}`} />
-                    {connectedToTV ? `Connected to ${ip}` : ready ? 'Not connected' : 'Installer service offline'}
-                </div>
+            {/* Title bar (traffic lights sit on the left) */}
+            <header style={drag} className="relative h-[52px] shrink-0 flex items-center justify-end px-4 border-b border-white/[0.06]">
+                <span className="absolute left-1/2 -translate-x-1/2 text-[13px] font-semibold text-white/80">TizenBrew Installer</span>
+                <span className="flex items-center gap-2 text-[12px] text-white/50">
+                    <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />{label}
+                </span>
             </header>
 
-            <main className="max-w-xl mx-auto px-6 py-8 flex flex-col gap-5">
-                {error.message && (
-                    <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-500/10 ring-1 ring-red-500/30 text-red-300 p-4">
-                        <span className="flex-1 whitespace-pre-wrap">{t(error.message, error.args)}</span>
-                        <button className="text-red-300/70 hover:text-red-200" aria-label="Dismiss"
-                            onClick={() => dispatch({ type: 'SET_ERROR', payload: { message: null, disappear: false } })}>✕</button>
-                    </div>
-                )}
-
-                {status && (
-                    <div className={`flex items-center gap-3 rounded-xl p-4 ring-1 ${status === 'installStatus.installed' ? 'bg-emerald-500/10 ring-emerald-500/30 text-emerald-300' : 'bg-indigo-500/10 ring-indigo-500/30 text-indigo-200'}`}>
-                        {busy && <span className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />}
-                        <span>{t(status)}</span>
-                    </div>
-                )}
-
-                <Card title="1 · TV">
+            <main className="flex-1 overflow-auto px-6 py-6 flex flex-col gap-6">
+                {/* TV */}
+                <section>
+                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40 mb-2">Television</h2>
                     <form className="flex gap-2" onSubmit={connect}>
-                        <input
-                            type="text"
-                            value={ip}
-                            onInput={(e) => setIp(e.target.value)}
-                            placeholder="TV IP address, e.g. 192.168.1.2"
-                            className="flex-1 px-3 py-2 rounded-lg bg-slate-800 ring-1 ring-white/10 focus:ring-indigo-400 outline-none"
-                        />
-                        <Button type="submit" disabled={!ip.trim() || !ready || connecting} variant={connectedToTV ? 'secondary' : 'primary'}>
-                            {connecting ? 'Connecting…' : connectedToTV ? 'Reconnect' : 'Connect'}
+                        <Field value={ip} onInput={(e) => setIp(e.target.value)} placeholder="TV IP address  ·  192.168.1.20" />
+                        <Button type="submit" kind={connectedToTV ? 'quiet' : 'primary'} disabled={!ip.trim() || !ready || connecting}>
+                            {connecting ? <Spinner className="h-3.5 w-3.5" /> : connectedToTV ? 'Reconnect' : 'Connect'}
                         </Button>
                     </form>
-                    <p className="mt-3 text-xs text-slate-500">
-                        On the TV: Apps → type 12345 → Developer mode On, Host PC IP = this computer's IP, then restart the TV.
-                    </p>
-                </Card>
+                    {!connectedToTV && (
+                        <p className="mt-2 text-[12px] leading-relaxed text-white/35">
+                            On the TV: Apps → enter <span className="text-white/60">12345</span> → Developer mode On, Host PC IP = this Mac’s IP, then restart the TV.
+                        </p>
+                    )}
+                </section>
 
-                <div className={connectedToTV ? '' : 'opacity-40 pointer-events-none select-none'}>
-                    <Card title="2 · Install">
-                        <label className={`flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-8 cursor-pointer transition-colors ${dragging ? 'border-indigo-400 bg-indigo-500/10' : 'border-white/10 hover:border-white/25'}`}>
-                            <input type="file" accept=".wgt,.tpk" className="hidden" onChange={onPick} disabled={busy} />
-                            <span className="font-semibold">Drop a .wgt or .tpk here</span>
-                            <span className="text-xs text-slate-400">or click to choose a file</span>
-                        </label>
+                {/* Install */}
+                <section className={`flex-1 flex flex-col transition-opacity ${connectedToTV ? '' : 'opacity-30 pointer-events-none'}`}>
+                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40 mb-2">Install</h2>
 
-                        <form className="flex gap-2 mt-4" onSubmit={submitRepo}>
-                            <input
-                                type="text"
-                                value={repo}
-                                onInput={(e) => setRepo(e.target.value)}
-                                placeholder="GitHub repo, e.g. reisxd/TizenBrew"
-                                className="flex-1 px-3 py-2 rounded-lg bg-slate-800 ring-1 ring-white/10 focus:ring-indigo-400 outline-none"
-                            />
-                            <Button type="submit" variant="secondary" disabled={!/^[^/\s]+\/[^/\s]+$/.test(repo.trim()) || busy}>Install</Button>
-                        </form>
+                    <label style={noDrag}
+                        className={`relative flex-1 min-h-[180px] flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed cursor-pointer transition
+                            ${dragging ? 'border-white/60 bg-white/[0.06]' : 'border-white/15 hover:border-white/30 hover:bg-white/[0.02]'}
+                            ${busy ? 'pointer-events-none' : ''}`}>
+                        <input type="file" accept=".wgt,.tpk" className="hidden" onChange={onPick} disabled={!canInstall} />
+                        {busy ? (
+                            <>
+                                <Spinner className="h-6 w-6 text-white/70" />
+                                <span className="text-[13px] font-medium mt-1">{t(status)}</span>
+                                <span className="text-[12px] text-white/40 max-w-[80%] truncate">{lastFile}</span>
+                            </>
+                        ) : done ? (
+                            <>
+                                <span className="h-9 w-9 rounded-full bg-emerald-400/15 text-emerald-300 flex items-center justify-center text-lg">✓</span>
+                                <span className="text-[13px] font-medium">Installed</span>
+                                <span className="text-[12px] text-white/40 max-w-[80%] truncate">{lastFile} — drop another to continue</span>
+                            </>
+                        ) : (
+                            <>
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-white/40">
+                                    <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                                <span className="text-[13px] font-medium">Drop a .wgt or .tpk</span>
+                                <span className="text-[12px] text-white/40">or click to choose</span>
+                            </>
+                        )}
+                    </label>
 
-                        <div className="flex flex-wrap gap-2 mt-4">
-                            <Button onClick={() => installRepo('reisxd/TizenBrew')} disabled={busy}>{t('installer.installTB')}</Button>
-                            <Button variant="secondary" onClick={() => installRepo('reisxd/TizenBrewInstaller')} disabled={busy}>{t('installer.installTBI')}</Button>
-                        </div>
-                    </Card>
-                </div>
+                    <form className="flex gap-2 mt-3" onSubmit={(e) => { e.preventDefault(); installRepo(repo.trim()); }}>
+                        <Field value={repo} onInput={(e) => setRepo(e.target.value)} placeholder="Or a GitHub repo  ·  owner/name" />
+                        <Button type="submit" kind="quiet" disabled={!REPO_RE.test(repo.trim()) || !canInstall}>Install</Button>
+                    </form>
+
+                    <div className="flex gap-2 mt-3">
+                        <Button kind="quiet" onClick={() => installRepo('reisxd/TizenBrew')} disabled={!canInstall}>{t('installer.installTB')}</Button>
+                        <Button kind="quiet" onClick={() => installRepo('reisxd/TizenBrewInstaller')} disabled={!canInstall}>{t('installer.installTBI')}</Button>
+                    </div>
+                </section>
             </main>
 
+            {/* Errors */}
+            {error.message && (
+                <div role="alert" style={noDrag}
+                    className="mx-6 mb-6 flex items-start gap-3 rounded-xl bg-red-500/10 ring-1 ring-red-400/25 px-4 py-3 text-[12.5px] text-red-200 select-text">
+                    <span className="flex-1 whitespace-pre-wrap leading-relaxed">{t(error.message, error.args)}</span>
+                    <button className="text-red-200/60 hover:text-red-100" aria-label="Dismiss" onClick={clearError}>✕</button>
+                </div>
+            )}
+
+            {/* Samsung sign-in (Tizen 7+ needs a Samsung certificate, created once) */}
             {qrCodeShow && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-6">
-                    <div className="max-w-md w-full rounded-2xl bg-slate-900 ring-1 ring-white/10 p-6 shadow-2xl">
-                        <h3 className="text-lg font-bold mb-2">{t('resigning.resigningRequired')}</h3>
-                        <p className="text-slate-300 mb-5 whitespace-pre-line">{t('resigning.resigningRequiredPCDesc')}</p>
-                        {signInOpened && (
-                            <p className="text-xs text-slate-400 mb-4 flex items-center gap-2">
-                                <span className="h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin" />
-                                Waiting for sign-in. The install continues automatically once the certificate is created.
+                <div style={noDrag} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-6">
+                    <div className="w-full max-w-sm rounded-2xl bg-[#16181f] ring-1 ring-white/10 p-6 shadow-2xl">
+                        <h3 className="text-[15px] font-semibold mb-1.5">Sign in to Samsung</h3>
+                        <p className="text-[12.5px] leading-relaxed text-white/55 mb-5">
+                            Tizen 7 and newer TVs only run apps signed with your Samsung certificate. Sign in once and the install continues by itself.
+                        </p>
+                        {waitingForSignIn && (
+                            <p className="mb-5 flex items-center gap-2 text-[12px] text-white/50">
+                                <Spinner className="h-3 w-3" /> Waiting for sign-in…
                             </p>
                         )}
                         <div className="flex gap-2 justify-end">
-                            <Button variant="secondary" onClick={() => dispatch({ type: 'SET_QR_CODE', payload: false })}>Cancel</Button>
-                            <Button onClick={() => { window.open(SIGN_IN_URL, '_blank'); setSignInOpened(true); }}>
-                                {t('resigning.resigningRequiredOpenAuthButton')}
+                            <Button kind="quiet" onClick={() => dispatch({ type: 'SET_QR_CODE', payload: false })}>Cancel</Button>
+                            <Button onClick={() => { window.open(SIGN_IN_URL, '_blank'); setWaitingForSignIn(true); }}>
+                                {waitingForSignIn ? 'Reopen sign-in' : 'Sign in'}
                             </Button>
                         </div>
                     </div>

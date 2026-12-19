@@ -1,4 +1,4 @@
-name: Build TizenBrew Installer macOS
+name: Build TizenBrew Installer Desktop (macOS)
 
 on:
   push:
@@ -25,29 +25,37 @@ jobs:
           set -euo pipefail
           npm install
           npm run build
+          test -f dist/index.js
       - name: Build UI
         working-directory: client/ui
         run: |
           set -euo pipefail
           npm install --force
           npm run build
-      - name: Package macOS binaries
-        working-directory: client
+          test -f dist/index.html
+      - name: Build app icon
         run: |
           set -euo pipefail
-          npx --yes @yao-pkg/pkg -C GZip . --no-bytecode --public \
-            -t node22-macos-arm64,node22-macos-x64 --out-path dist
-          ls -l dist
-      - name: Build .app bundles
-        working-directory: client
+          SET=desktop/build/icon.iconset
+          mkdir -p "$SET"
+          for s in 16 32 128 256 512; do
+            sips -z $s $s client/icon.png --out "$SET/icon_${s}x${s}.png" >/dev/null
+            sips -z $((s*2)) $((s*2)) client/icon.png --out "$SET/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$SET" -o desktop/build/icon.icns
+          rm -rf "$SET"
+      - name: Build TizenBrew Installer.app (arm64 + x64)
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           set -euo pipefail
-          bash macos/build-app.sh "$(ls dist/*arm64* | awk 'NR==1')" arm64
-          bash macos/build-app.sh "$(ls dist/*x64* | awk 'NR==1')" x64
-          ls -l release
-      - name: Upload macOS .app bundles
+          npm install
+          npm run dist:mac
+          ls -la release
+      - name: Upload TizenBrew Installer.app
         uses: actions/upload-artifact@v4
         with:
-          name: TizenBrew-Installer-macOS
-          path: client/release/*.zip
+          name: TizenBrew-Installer-Desktop-macOS
+          path: desktop/release/*
           if-no-files-found: error

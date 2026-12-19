@@ -3,3 +3,5 @@ dist
 userwidget
 *.wgt
 *.zip
+desktop/release
+desktop/build/icon.icns

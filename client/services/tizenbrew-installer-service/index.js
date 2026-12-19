@@ -8,7 +8,10 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 // To remove the DeprecationWarning displayed.
 process.removeAllListeners('warning');
 
-module.exports.onStart = function () {
+// opts (desktop app only): { uiDir, onReady, onError }. The TV calls onStart() with no arguments.
+module.exports.onStart = function (opts) {
+    opts = opts || {};
+    const embedded = !!opts.uiDir;
     console.log('Service started');
     const express = require('express');
     const fetch = require('node-fetch');
@@ -37,7 +40,11 @@ module.exports.onStart = function () {
     }
 
     const app = express();
-    if (!isTV) {
+    if (embedded) {
+        // Desktop app: serve the bundled UI from the app's resources.
+        app.use('/ui/dist', express.static(opts.uiDir, { index: false }));
+        app.get(/^\/ui\/dist\/index\.html(\/.*)?$/, (_, res) => res.sendFile(join(opts.uiDir, 'index.html')));
+    } else if (!isTV) {
         // Enable static file serving for frontend
         console.log('Open up http://localhost:8091/ui/dist/index.html to access the TizenBrew Installer.');
         if (existsSync(`${process.platform === 'win32' ? 'C:\\' : '/'}snapshot/client`)) {
@@ -53,18 +60,16 @@ module.exports.onStart = function () {
 
     let isTizen7OrHigher = isTV && Number(tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version').split('.')[0]) >= 7;
     const isTizen3 = isTV && tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version').startsWith('3.0');
-    const UI_URL = 'http://localhost:8091/ui/dist/index.html/desktop';
-    // TBINSTALLER-1: open the UI by itself on a computer; a second launch just reopens it.
-    function openUI() {
-        const { exec } = require('child_process');
-        const cmd = process.platform === 'darwin' ? `open "${UI_URL}"` : process.platform === 'win32' ? `start "" "${UI_URL}"` : `xdg-open "${UI_URL}"`;
-        exec(cmd, () => {});
-    }
-    const httpServer = app.listen(8091, () => { if (!isTV && !process.env.TBI_NO_OPEN) openUI(); });
-    httpServer.on('error', (e) => {
-        if (!isTV && e.code === 'EADDRINUSE') { openUI(); setTimeout(() => process.exit(0), 500); }
+    // TBINSTALLER-1: in the desktop app the window owns the service; port errors go back to it
+    // instead of killing the process. Both servers must be listening before the UI loads.
+    let listening = 0;
+    function onListening() { if (++listening === 2 && opts.onReady) opts.onReady(); }
+    function onServerError(e) {
+        if (opts.onError) opts.onError(e);
         else throw e;
-    });
+    }
+    const httpServer = isTV ? app.listen(8091, onListening) : app.listen(8091, '127.0.0.1', onListening);
+    httpServer.on('error', onServerError);
     const wsServer = new WebSocket.Server({ server: httpServer });
 
     function checkCanConnectToDevice() {
@@ -425,17 +430,19 @@ module.exports.onStart = function () {
         }
     });
 
-    appAccess.listen(4794);
+    // The TV's phone sign-in page must be reachable from the LAN; on a computer it only needs localhost.
+    const accessServer = isTV ? appAccess.listen(4794, onListening) : appAccess.listen(4794, '127.0.0.1', onListening);
+    accessServer.on('error', onServerError);
 
-    // TBINSTALLER-1: the Mac .app has no window to quit, so the desktop service exits by itself after
-    // 10 idle minutes with no browser tab open. Launching the app again starts it and reopens the UI.
-    if (!isTV && process.env.TBI_IDLE_EXIT) {
-        let idleMinutes = 0;
-        setInterval(() => {
-            idleMinutes = wsServer.clients.size === 0 ? idleMinutes + 1 : 0;
-            if (idleMinutes >= 10) process.exit(0);
-        }, 60000);
-    }
+    return {
+        close() {
+            wsServer.clients.forEach(c => c.terminate());
+            httpServer.close();
+            accessServer.close();
+            if (adbClient && adbClient._stream) adbClient._stream.destroy();
+        }
+    };
 }
 
-!isTV && module.exports.onStart();
+// Standalone CLI (`node dist/index.js` / pkg binary). The desktop app sets TBI_EMBEDDED and calls onStart itself.
+!isTV && !process.env.TBI_EMBEDDED && module.exports.onStart();

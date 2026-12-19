@@ -40,6 +40,8 @@ class Client {
                     });
                 } else if (payload.response === 1) {
                     this.context.dispatch({ type: 'SET_QR_CODE', payload: false });
+                    // Mac app: close the Samsung sign-in window now that the certificate is saved.
+                    if (window.tbiDesktop) window.tbiDesktop.signInDone();
                     const retry = this.pendingInstall;
                     this.pendingInstall = null;
                     // Small delay so the device profile push to the TV lands first.
