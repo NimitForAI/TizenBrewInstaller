@@ -176,7 +176,7 @@ fn main() {
                 .shell()
                 .sidecar("next-installer-service")?
                 .env("TBI_UI_DIR", ui_dir.to_string_lossy().to_string())
-                .env("TBI_PARENT_WATCH", "1")
+                .env("TBI_PARENT_PID", std::process::id().to_string())
                 .spawn()?;
             app.manage(Service(Mutex::new(Some(child))));
 
@@ -186,17 +186,30 @@ fn main() {
                 let mut tail = String::new();
                 while let Some(event) = events.recv().await {
                     match event {
-                        CommandEvent::Stderr(line) => {
+                        // Keep the last output from both streams so a failure always says why.
+                        CommandEvent::Stderr(line) | CommandEvent::Stdout(line) => {
                             tail.push_str(&String::from_utf8_lossy(&line));
-                            if tail.len() > 2000 {
-                                tail = tail.split_off(tail.len() - 2000);
+                            tail.push('\n');
+                            if tail.len() > 1500 {
+                                let cut = tail.len() - 1500;
+                                let cut = (cut..tail.len()).find(|i| tail.is_char_boundary(*i)).unwrap_or(0);
+                                tail = tail.split_off(cut);
                             }
                         }
-                        CommandEvent::Terminated(_) => {
+                        CommandEvent::Error(err) => {
+                            tail.push_str(&err);
+                            tail.push('\n');
+                        }
+                        CommandEvent::Terminated(payload) => {
                             let msg = if tail.contains("EADDRINUSE") {
                                 "Another copy of the installer is already running (port 8091 or 4794 is busy). Quit it — or run `pkill -f tizenbrew-installer` in Terminal — then open Next Installer again.".to_string()
                             } else {
-                                format!("The installer service stopped unexpectedly.\n\n{}", tail.trim())
+                                format!(
+                                    "The installer service stopped unexpectedly (exit code {}, signal {}).\n\n{}",
+                                    payload.code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
+                                    payload.signal.map(|s| s.to_string()).unwrap_or_else(|| "none".into()),
+                                    tail.trim()
+                                )
                             };
                             show_failure(&watch, &msg);
                             break;

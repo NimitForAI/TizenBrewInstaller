@@ -14,12 +14,15 @@ module.exports.onStart = function (opts) {
     // Next Installer (Tauri) runs this as a sidecar and passes the bundled UI via TBI_UI_DIR.
     const uiDir = opts.uiDir || process.env.TBI_UI_DIR;
     const embedded = !!uiDir;
-    // Sidecar: the app holds our stdin open. When the app quits or crashes, stdin closes and we exit too.
-    if (process.env.TBI_PARENT_WATCH) {
-        process.stdin.resume();
-        process.stdin.on('end', () => process.exit(0));
-        process.stdin.on('error', () => process.exit(0));
+    // Sidecar: exit as soon as the Next Installer app (our parent) is gone, even if it crashed.
+    // (A stdin-close watch exited immediately inside the packaged app, so poll the parent's PID instead.)
+    const parentPid = parseInt(process.env.TBI_PARENT_PID, 10);
+    if (parentPid > 1) {
+        setInterval(() => {
+            try { process.kill(parentPid, 0); } catch (e) { if (e.code === 'ESRCH') process.exit(0); }
+        }, 1500).unref();
     }
+    process.on('uncaughtException', (e) => { console.error('Uncaught:', e && e.stack || e); process.exit(1); });
     console.log('Service started');
     const express = require('express');
     const fetch = require('node-fetch');
