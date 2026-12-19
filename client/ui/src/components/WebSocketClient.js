@@ -17,6 +17,8 @@ class Client {
         this.socket.onopen = this.onOpen.bind(this);
         this.socket.onmessage = this.onMessage.bind(this);
         this.socket.onerror = () => location.reload();
+        // TBINSTALLER-1: remember the last install request so it can resume after Samsung sign-in.
+        this.pendingInstall = null;
     }
 
     onOpen() {
@@ -31,12 +33,20 @@ class Client {
                 // Handle package installation statuses
                 const requiresResigning = payload.response === 2;
                 if (requiresResigning) {
+                    // Keep pendingInstall: it is re-sent once the certificate exists (response 1).
                     this.context.dispatch({
                         type: 'SET_QR_CODE',
                         payload: true
                     });
+                } else if (payload.response === 1) {
+                    this.context.dispatch({ type: 'SET_QR_CODE', payload: false });
+                    const retry = this.pendingInstall;
+                    this.pendingInstall = null;
+                    // Small delay so the device profile push to the TV lands first.
+                    if (retry) setTimeout(() => this.send(retry), 1500);
                 } else if (payload.response === 0) {
-                    const installFailedLine = payload.result.split('\n').find(line => line.includes('install failed'));
+                    this.pendingInstall = null;
+                    const installFailedLine = String(payload.result || '').split('\n').find(line => line.includes('install failed'));
                     if (installFailedLine) {
                         this.context.dispatch({
                             type: 'SET_ERROR',
@@ -71,6 +81,8 @@ class Client {
             }
 
             case Events.Error: {
+                // TBINSTALLER-1: an error ends the current step; drop the spinner.
+                this.context.dispatch({ type: 'SET_STATE', payload: null });
                 // Handle errors
                 this.context.dispatch({
                     type: 'SET_ERROR',
@@ -102,7 +114,7 @@ class Client {
                     this.context.dispatch({
                         type: 'SET_ERROR',
                         payload: {
-                            message: payload.error,
+                            message: payload.error || 'Lost the connection to the TV. Connect again.',
                             disappear: false
                         }
                     });
@@ -113,6 +125,7 @@ class Client {
     }
 
     send(data) {
+        if (data.type === Events.InstallPackage || data.type === Events.InstallFile) this.pendingInstall = data;
         this.socket.send(JSON.stringify(data));
     }
 }

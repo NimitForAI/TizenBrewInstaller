@@ -1,0 +1,57 @@
+# TBINSTALLER-1: native desktop builds run on CircleCI only.
+# Trigger from the org pipelines page with build_macos=true.
+version: 2.1
+
+parameters:
+  build_macos:
+    type: boolean
+    default: false
+
+jobs:
+  macos-app:
+    macos:
+      xcode: "16.0.0"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Node 22
+          command: |
+            brew install node@22
+            echo 'export PATH="/opt/homebrew/opt/node@22/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Build service
+          working-directory: client/services/tizenbrew-installer-service
+          command: |
+            npm install
+            npm run build
+            rm -rf node_modules transpiled
+      - run:
+          name: Build UI
+          working-directory: client/ui
+          command: |
+            npm install --force
+            npm run build
+            rm -rf node_modules
+      - run:
+          name: Package binaries (pkg)
+          working-directory: client
+          command: |
+            npx --yes @yao-pkg/pkg -C GZip . --no-bytecode --public \
+              -t node22-macos-arm64,node22-macos-x64 --out-path dist
+            ls -la dist
+      - run:
+          name: Build .app bundles
+          working-directory: client
+          command: |
+            bash macos/build-app.sh "$(ls dist/*arm64* | awk 'NR==1')" arm64
+            bash macos/build-app.sh "$(ls dist/*x64* | awk 'NR==1')" x64
+      - store_artifacts:
+          path: client/release
+          destination: macos
+
+workflows:
+  macos:
+    when: << pipeline.parameters.build_macos >>
+    jobs:
+      - macos-app

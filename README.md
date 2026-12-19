@@ -12,6 +12,12 @@ To install TizenBrew Installer, you'll need a PC or a mobile device. Since Samsu
 
 TizenBrew Installer Desktop is TizenBrew Installer on your PC or (Android only) mobile device. Download the latest release from the [releases section](https://github.com/reisxd/TizenBrewInstaller/releases/latest).
 
+### macOS app
+
+Download `TizenBrew-Installer-macos-arm64.zip` (Apple Silicon) or `-x64.zip` (Intel), unzip, and open **TizenBrew Installer.app** (first time: right-click → Open). It runs in the background and opens the installer in your browser; opening it again just reopens the page. It quits by itself after 10 minutes with no installer tab open. Logs: `~/Library/Logs/TizenBrewInstaller.log`.
+
+The `.app` is built on CircleCI (`.circleci/config.yml`, `build_macos=true`) by `client/macos/build-app.sh`.
+
 ### Using TizenBrew Installer Desktop manually
 
 If you're using Termux or would like to use TizenBrew Installer Desktop manually, you can follow these steps:

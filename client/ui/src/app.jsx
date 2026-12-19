@@ -35,7 +35,7 @@ export default function App() {
     }
   }, [context.state.sharedData.error.disappear]);
   useEffect(() => {
-    setHeaderHeight(headerRef.current.base.clientHeight);
+    if (headerRef.current) setHeaderHeight(headerRef.current.base.clientHeight);
   }, [headerRef]);
 
   useEffect(() => {
@@ -45,6 +45,11 @@ export default function App() {
     }
   }, []);
 
+
+  // TBINSTALLER-1: on a computer the installer is one self-contained screen (no TV header/router).
+  if (typeof tizen === 'undefined') {
+    return <ErrorBoundary><Desktop /></ErrorBoundary>;
+  }
 
   return (
     <ErrorBoundary>
@@ -77,6 +82,11 @@ function startService(context) {
   const testWS = new WebSocket('ws://localhost:8091');
 
   testWS.onerror = () => {
+    if (typeof tizen === 'undefined') {
+      // TBINSTALLER-1: desktop has no TV service to launch; retry until the local service is up.
+      setTimeout(() => window.location.reload(), 2000);
+      return;
+    }
     const pkgId = tizen.application.getCurrentApplication().appInfo.packageId;
 
     const serviceId = pkgId + ".InstallerService";

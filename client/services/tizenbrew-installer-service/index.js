@@ -53,7 +53,19 @@ module.exports.onStart = function () {
 
     let isTizen7OrHigher = isTV && Number(tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version').split('.')[0]) >= 7;
     const isTizen3 = isTV && tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version').startsWith('3.0');
-    const wsServer = new WebSocket.Server({ server: app.listen(8091) });
+    const UI_URL = 'http://localhost:8091/ui/dist/index.html/desktop';
+    // TBINSTALLER-1: open the UI by itself on a computer; a second launch just reopens it.
+    function openUI() {
+        const { exec } = require('child_process');
+        const cmd = process.platform === 'darwin' ? `open "${UI_URL}"` : process.platform === 'win32' ? `start "" "${UI_URL}"` : `xdg-open "${UI_URL}"`;
+        exec(cmd, () => {});
+    }
+    const httpServer = app.listen(8091, () => { if (!isTV && !process.env.TBI_NO_OPEN) openUI(); });
+    httpServer.on('error', (e) => {
+        if (!isTV && e.code === 'EADDRINUSE') { openUI(); setTimeout(() => process.exit(0), 500); }
+        else throw e;
+    });
+    const wsServer = new WebSocket.Server({ server: httpServer });
 
     function checkCanConnectToDevice() {
         fetch('http://127.0.0.1:8001/api/v2/').then(res => res.json())
@@ -79,17 +91,18 @@ module.exports.onStart = function () {
 
                 adbClient = adbhost.createConnection({ host: ip || '127.0.0.1', port: 26101 });
                 let hasConnected = false;
-                const waitTimeout = setTimeout(() => {
-                    if (hasConnected) resolve(adbClient)
-                }, 1000);
+                let waitTimeout = null;
+                const thisClient = adbClient;
 
-                adbClient._stream.on('connect', () => {
+                thisClient._stream.on('connect', () => {
                     hasConnected = true;
                     isConnected = true;
-                    if (isTV) {
-                        clearTimeout(waitTimeout);
-                        resolve(adbClient);
-                    }
+                    if (isTV) return resolve(thisClient);
+                    // TBINSTALLER-1: a TV with the wrong Host PC IP accepts and then resets the socket, so wait
+                    // a moment after connect (not after the attempt started, which hung slow TVs forever).
+                    waitTimeout = setTimeout(() => {
+                        if (hasConnected && adbClient === thisClient) resolve(thisClient);
+                    }, 1000);
                 });
 
                 adbClient._stream.on('error', (e) => {
@@ -151,6 +164,11 @@ module.exports.onStart = function () {
                                     .then(result => {
                                         wsConn.send(wsConn.Event(Events.InstallationStatus, 'installStatus.installed'));
                                         wsConn.send(wsConn.Event(Events.InstallPackage, { response: 0, result }));
+                                    })
+                                    .catch(err => {
+                                        // TBINSTALLER-1: surface install errors instead of hanging on "Installing".
+                                        wsConn.send(wsConn.Event(Events.InstallationStatus, null));
+                                        wsConn.send(wsConn.Event(Events.Error, `Install failed: ${err.message}`));
                                     });
                             });
                             return;
@@ -255,6 +273,8 @@ module.exports.onStart = function () {
                         fetchLatestRelease(payload.url)
                             .then(release => {
                                 const asset = release.assets.find(a => a.name.endsWith('.wgt') || a.name.endsWith('.tpk'));
+                                // TBINSTALLER-1: a repo without a .wgt/.tpk release used to crash here.
+                                if (!asset) return wsConn.send(wsConn.Event(Events.Error, `No .wgt or .tpk found in the latest release of ${payload.url}.`));
                                 fetch(asset.browser_download_url)
                                     .then(res => res.buffer())
                                     .then(buffer => {
@@ -300,6 +320,7 @@ module.exports.onStart = function () {
                     if (!checkPrecondition()) return;
                     const fileBuffer = Buffer.from(payload, 'base64');
                     resignOrInstall(fileBuffer);
+                    break; // TBINSTALLER-1: was falling through and wiping the saved Samsung certificate.
                 }
                 case Events.DeleteConfiguration: {
                     const config = readConfig();
@@ -405,6 +426,16 @@ module.exports.onStart = function () {
     });
 
     appAccess.listen(4794);
+
+    // TBINSTALLER-1: the Mac .app has no window to quit, so the desktop service exits by itself after
+    // 10 idle minutes with no browser tab open. Launching the app again starts it and reopens the UI.
+    if (!isTV && process.env.TBI_IDLE_EXIT) {
+        let idleMinutes = 0;
+        setInterval(() => {
+            idleMinutes = wsServer.clients.size === 0 ? idleMinutes + 1 : 0;
+            if (idleMinutes >= 10) process.exit(0);
+        }, 60000);
+    }
 }
 
 !isTV && module.exports.onStart();

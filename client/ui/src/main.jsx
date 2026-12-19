@@ -6,7 +6,8 @@ import { init, setFocus } from '@noriginmedia/norigin-spatial-navigation';
 
 init({ });
 
-window.addEventListener('keydown', (e) => {
+// TBINSTALLER-1: remote-control keys are TV only; on desktop Enter must not click random focused cards.
+typeof tizen !== 'undefined' && window.addEventListener('keydown', (e) => {
     if (e.keyCode === 13) {
         document.querySelector('.focus')?.click();
     } else if (e.keyCode === 10009) {
