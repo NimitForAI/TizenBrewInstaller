@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Next Installer: the Next double chevron turned to point down into a tray, with Next's full-stop square. -->
+  <rect width="1024" height="1024" rx="228" fill="#0b0b0f"/>
+  <path d="M312 238 L512 430 L712 238 L768 296 L512 542 L256 296 Z" fill="#ffffff" opacity="0.3"/>
+  <path d="M312 382 L512 574 L712 382 L768 440 L512 686 L256 440 Z" fill="#ffffff"/>
+  <path d="M232 690 V770 Q232 800 262 800 H762 Q792 800 792 770 V690" fill="none" stroke="#ffffff" stroke-width="58" stroke-linecap="square"/>
+  <rect x="820" y="742" width="58" height="58" fill="#6ee7b7"/>
+</svg>

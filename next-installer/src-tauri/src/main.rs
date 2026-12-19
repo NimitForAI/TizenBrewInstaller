@@ -153,12 +153,12 @@ fn main() {
             let nav_handle = handle.clone();
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Next Installer")
-                .inner_size(920.0, 680.0)
-                .min_inner_size(780.0, 560.0)
+                .inner_size(1040.0, 700.0)
+                .min_inner_size(820.0, 580.0)
                 .center()
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .background_color(tauri::window::Color(11, 12, 17, 255))
+                .background_color(tauri::window::Color(8, 8, 10, 255))
                 .initialization_script(BRIDGE)
                 .on_navigation(move |url| {
                     if is_local(url) || url.scheme() == "tauri" {

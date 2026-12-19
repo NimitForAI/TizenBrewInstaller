@@ -5,7 +5,7 @@
   "license": "GPL-3.0-only",
   "scripts": {
     "tauri": "tauri",
-    "icon": "tauri icon ../client/icon.png",
+    "icon": "tauri icon icon.svg",
     "build": "tauri build"
   },
   "devDependencies": {
