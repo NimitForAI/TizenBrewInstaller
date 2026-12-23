@@ -4,5 +4,5 @@
   "description": "The installer UI is served by the local service; it may call the two sign-in commands only.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:8091/*", "http://localhost:8091/*"] },
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "allow-open-signin", "allow-signin-done"]
 }

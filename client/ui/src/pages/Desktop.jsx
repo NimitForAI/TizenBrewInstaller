@@ -148,8 +148,13 @@ export default function Desktop() {
     }
 
     function signIn() {
-        if (window.tbiDesktop && window.tbiDesktop.openSignIn) window.tbiDesktop.openSignIn(SIGN_IN_URL);
-        else window.open(SIGN_IN_URL, '_blank');
+        if (window.tbiDesktop && window.tbiDesktop.openSignIn) {
+            // A rejected open_signin used to fail silently and leave "Waiting…" with no window.
+            Promise.resolve(window.tbiDesktop.openSignIn(SIGN_IN_URL)).catch((err) => {
+                setWaitingForSignIn(false);
+                alert('Could not open Samsung sign-in: ' + err);
+            });
+        } else window.open(SIGN_IN_URL, '_blank');
         setWaitingForSignIn(true);
     }
 
